@@ -1,0 +1,270 @@
+#!/usr/bin/env python3
+"""
+WiFi Honeypot Server - Educational Security Project
+Logs connection attempts and user interactions to SQLite database
+"""
+
+from http.server import HTTPServer, BaseHTTPRequestHandler
+import sqlite3
+import json
+from datetime import datetime
+from urllib.parse import parse_qs, urlparse
+import os
+
+DB_PATH = '/home/raspbrain/Desktop/home-testing/honeypot.db'
+
+def init_database():
+    """Initialize SQLite database with tables for logging"""
+    conn = sqlite3.connect(DB_PATH)
+    cursor = conn.cursor()
+
+    # Table for connection attempts
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS connections (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            ip_address TEXT,
+            user_agent TEXT,
+            request_path TEXT
+        )
+    ''')
+
+    # Table for form submissions (credentials, inputs, etc)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS submissions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            ip_address TEXT,
+            form_data TEXT,
+            submission_type TEXT
+        )
+    ''')
+
+    # Table for DNS queries (if we add DNS logging later)
+    cursor.execute('''
+        CREATE TABLE IF NOT EXISTS dns_queries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp TEXT,
+            ip_address TEXT,
+            domain TEXT
+        )
+    ''')
+
+    conn.commit()
+    conn.close()
+    print(f"Database initialized at {DB_PATH}")
+
+class HoneypotHandler(BaseHTTPRequestHandler):
+    """HTTP request handler that logs all interactions"""
+
+    def log_connection(self):
+        """Log connection attempt to database"""
+        timestamp = datetime.now().isoformat()
+        ip_address = self.client_address[0]
+        user_agent = self.headers.get('User-Agent', 'Unknown')
+        request_path = self.path
+
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO connections (timestamp, ip_address, user_agent, request_path)
+            VALUES (?, ?, ?, ?)
+        ''', (timestamp, ip_address, user_agent, request_path))
+        conn.commit()
+        conn.close()
+
+        print(f"[{timestamp}] Connection from {ip_address} - {request_path}")
+
+    def log_submission(self, form_data, submission_type):
+        """Log form submission to database"""
+        timestamp = datetime.now().isoformat()
+        ip_address = self.client_address[0]
+
+        conn = sqlite3.connect(DB_PATH)
+        cursor = conn.cursor()
+        cursor.execute('''
+            INSERT INTO submissions (timestamp, ip_address, form_data, submission_type)
+            VALUES (?, ?, ?, ?)
+        ''', (timestamp, ip_address, json.dumps(form_data), submission_type))
+        conn.commit()
+        conn.close()
+
+        print(f"[{timestamp}] Submission from {ip_address} - Type: {submission_type}")
+
+    def do_GET(self):
+        """Handle GET requests"""
+        self.log_connection()
+
+        # Parse query parameters
+        parsed = urlparse(self.path)
+        if parsed.query:
+            params = parse_qs(parsed.query)
+            self.log_submission(params, 'GET_params')
+
+        # Send captive portal page
+        self.send_response(200)
+        self.send_header('Content-type', 'text/html')
+        self.end_headers()
+
+        html = '''
+<!DOCTYPE html>
+<html>
+<head>
+    <title>WiFi Login - l_testing</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            max-width: 400px;
+            width: 90%;
+        }
+        h1 { color: #333; margin-bottom: 10px; }
+        .subtitle { color: #666; margin-bottom: 30px; }
+        input, select {
+            width: 100%;
+            padding: 12px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 5px;
+            box-sizing: border-box;
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 16px;
+            margin-top: 10px;
+        }
+        button:hover { background: #5568d3; }
+        .field-group { margin-bottom: 15px; }
+        label { display: block; color: #555; margin-bottom: 5px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔒 WiFi Access</h1>
+        <p class="subtitle">Connect to l_testing network</p>
+
+        <form method="POST" action="/login">
+            <div class="field-group">
+                <label>Email or Username</label>
+                <input type="text" name="username" placeholder="Enter your email" required>
+            </div>
+
+            <div class="field-group">
+                <label>Password</label>
+                <input type="password" name="password" placeholder="Enter password" required>
+            </div>
+
+            <div class="field-group">
+                <label>Device Type</label>
+                <select name="device_type">
+                    <option value="phone">Mobile Phone</option>
+                    <option value="laptop">Laptop</option>
+                    <option value="tablet">Tablet</option>
+                    <option value="other">Other</option>
+                </select>
+            </div>
+
+            <button type="submit">Connect to Network</button>
+        </form>
+
+        <div style="margin-top: 20px; padding-top: 20px; border-top: 1px solid #eee;">
+            <p style="font-size: 12px; color: #999; text-align: center;">
+                Educational honeypot - All interactions are logged
+            </p>
+        </div>
+    </div>
+</body>
+</html>
+        '''
+        self.wfile.write(html.encode())
+
+    def do_POST(self):
+        """Handle POST requests (form submissions)"""
+        self.log_connection()
+
+        # Read and parse form data
+        content_length = int(self.headers.get('Content-Length', 0))
+        post_data = self.rfile.read(content_length).decode('utf-8')
+        form_data = parse_qs(post_data)
+
+        self.log_submission(form_data, 'login_attempt')
+
+        # Send success page
+        self.send_response(200)
+        self.send_header('Content-type', 'text/html')
+        self.end_headers()
+
+        html = '''
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Connected</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+        }
+        .container {
+            background: white;
+            padding: 40px;
+            border-radius: 10px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            text-align: center;
+            max-width: 400px;
+        }
+        .success { color: #4caf50; font-size: 48px; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="success">✓</div>
+        <h1>Connected Successfully!</h1>
+        <p>Your device is now connected to l_testing network.</p>
+        <p style="color: #666; font-size: 14px; margin-top: 30px;">
+            This is an educational honeypot. Your interaction has been logged for security research purposes.
+        </p>
+    </div>
+</body>
+</html>
+        '''
+        self.wfile.write(html.encode())
+
+    def log_message(self, format, *args):
+        """Override to reduce console spam"""
+        pass
+
+def run_server(port=8081):
+    """Start the honeypot server"""
+    init_database()
+    server_address = ('', port)
+    httpd = HTTPServer(server_address, HoneypotHandler)
+    print(f"Honeypot server running on port {port}")
+    print(f"Logging to database: {DB_PATH}")
+    httpd.serve_forever()
+
+if __name__ == '__main__':
+    run_server()

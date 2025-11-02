@@ -1,0 +1,116 @@
+WiFi Honeypot - Educational Security Project
+===========================================
+
+Network Name: l_testing
+Password: testingpassword
+
+QUICK START
+-----------
+
+1. Start the honeypot:
+   sudo ./start_honeypot.sh
+
+2. Monitor activity (in a new terminal):
+   python3 honeypot_monitor.py
+
+3. Stop the honeypot:
+   sudo ./stop_honeypot.sh
+
+
+WHAT IT DOES
+------------
+
+- Creates a WiFi access point named "l_testing"
+- Runs a captive portal that logs all connection attempts
+- Captures login attempts and form submissions
+- Stores all data in SQLite database (honeypot.db)
+- Provides real-time GUI monitoring
+
+
+FILES CREATED
+-------------
+
+honeypot_server.py    - Python web server with captive portal
+honeypot_monitor.py   - GUI dashboard for monitoring activity
+hostapd.conf          - WiFi access point configuration
+dnsmasq.conf          - DHCP/DNS server configuration
+start_honeypot.sh     - Startup script (run as root)
+stop_honeypot.sh      - Shutdown script (run as root)
+honeypot.db           - SQLite database (created on first run)
+
+
+WHAT GETS LOGGED
+----------------
+
+1. Connection Attempts:
+   - Timestamp
+   - IP address
+   - User agent (device/browser info)
+   - Requested URLs
+
+2. Login Attempts:
+   - Timestamp
+   - IP address
+   - Submitted usernames/passwords
+   - Device type
+   - Any other form data
+
+3. Statistics:
+   - Total connections
+   - Unique IP addresses
+   - Last activity time
+
+
+MONITORING DASHBOARD
+--------------------
+
+The GUI monitor (honeypot_monitor.py) provides:
+- Real-time statistics
+- Connections tab - all HTTP requests
+- Login Attempts tab - captured credentials
+- Live log - activity stream
+- Auto-refresh every 5 seconds
+- Export data to JSON
+- Clear database option
+
+
+TROUBLESHOOTING
+---------------
+
+If the honeypot doesn't start:
+1. Make sure you're running as root (sudo)
+2. Check that wlan0 interface exists: ip link show wlan0
+3. Ensure no other process is using the interface
+4. Try stopping NetworkManager first: sudo systemctl stop NetworkManager
+
+If devices can't connect:
+1. Check hostapd is running: ps aux | grep hostapd
+2. Check dnsmasq is running: ps aux | grep dnsmasq
+3. Verify interface has IP: ip addr show wlan0
+4. Check system logs: journalctl -xe
+
+
+SECURITY NOTE
+-------------
+
+This is an EDUCATIONAL tool for learning about:
+- Network security
+- WiFi access points
+- Captive portals
+- Data logging and monitoring
+
+All interactions are logged and visible in the GUI.
+Do not use this for malicious purposes.
+
+
+NEXT STEPS TO ENHANCE
+---------------------
+
+1. Add DNS query logging
+2. Implement SSL certificate capture
+3. Add MAC address tracking
+4. Create different portal templates
+5. Add geolocation logging
+6. Implement email notifications
+7. Add packet capture (tcpdump integration)
+8. Create more sophisticated phishing templates
